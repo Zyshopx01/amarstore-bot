@@ -1,85 +1,59 @@
 import discord
-from discord import app_commands
-import os
+from discord.ext import commands
+from flask import Flask
+import threading, os
 
-TOKEN = os.getenv("DISCORD_TOKEN")
+POSTER_URL = "https://i.imgur.com/JcmI3ij.png"
+WA_LINK = "https://wa.me/62895365850900"
+DISCORD_INVITE = "https://discord.gg/XTuN8mYzz"
+TOKEN = os.environ.get("DISCORD_TOKEN")
 
-# STOK & HARGA - LU BISA UBAH DISINI
-STOCK = {
-    "DL": {"harga": 3000, "stok": 100},
-    "BGL": {"harga": 300000, "stok": 5},
-}
+app = Flask(__name__)
+
+WEBSITE_HTML = f"""
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMARSTORE - Jual Dirt Farm</title>
+<style>
+body{{background:#0f0f0f;color:white;font-family:Arial;text-align:center;padding:20px}}
+h1{{color:#00ff00}} .poster{{max-width:350px;width:100%;border-radius:15px;border:2px solid #00ff00}}
+.card{{background:#1a1a1a;border:1px solid #00ff00;border-radius:15px;padding:20px;margin:15px auto;max-width:350px}}
+.price{{color:#00ff00;font-size:24px;font-weight:bold}}
+button{{background:#00ff00;color:black;border:none;padding:15px;border-radius:10px;font-size:18px;font-weight:bold;width:100%;margin-top:10px}}
+</style></head><body>
+<h1>🛒 AMARSTORE</h1><p>ONLINE 24 JAM | Fast Respon | Aman 100%</p>
+<img class="poster" src="{POSTER_URL}">
+<div class="card"><h2>🌱 DIRT FARM</h2><p class="price">25 WL / Dirt Farm</p><p>Stok: 50 Farm | ✅ Full Dirt | ✅ Siap Farm</p>
+<button onclick="window.open('{WA_LINK}')">BELI DIRT FARM</button></div>
+<div class="card"><h2>🌱 PAKET 5</h2><p class="price">120 WL / 5 Farm</p><button onclick="window.open('{WA_LINK}')">BELI PAKET 5</button></div>
+<div class="card"><h2>🌱 PAKET 10</h2><p class="price">230 WL / 10 Farm + Bonus 1</p><button onclick="window.open('{WA_LINK}')">BELI PAKET 10</button></div>
+<p>© 2026 AMARSTORE - By Amar</p></body></html>
+"""
+
+@app.route('/')
+def home(): return WEBSITE_HTML
+def run_web(): app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 10000)))
 
 intents = discord.Intents.default()
-intents.guilds = True
-intents.members = True
+intents.message_content = True
+bot = commands.Bot(command_prefix="!", intents=intents)
 
-class MyClient(discord.Client):
-    def __init__(self):
-        super().__init__(intents=intents)
-        self.tree = app_commands.CommandTree(self)
+@bot.event
+async def on_ready(): print(f"✅ BOT ONLINE: {bot.user}")
 
-    async def setup_hook(self):
-        await self.tree.sync()
-        print("Sync 2 command")
+@bot.command()
+async def store(ctx):
+    embed = discord.Embed(title="🛒 AMARSTORE - DIRT FARM", description="🌱 **DIRT FARM - CUMA 25 WL!**\n✅ Full Dirt\n✅ Siap Farm\n✅ Stok 50 Farm Ready", color=0x00ff00)
+    embed.set_image(url=POSTER_URL)
+    embed.add_field(name="💰 PAKET HEMAT", value="5 Farm = 120 WL\n10 Farm = 230 WL + Bonus 1 Farm", inline=False)
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="🛒 BELI DIRT FARM", style=discord.ButtonStyle.green, custom_id="beli_dirt"))
+    view.add_item(discord.ui.Button(label="💬 CHAT WA", style=discord.ButtonStyle.link, url=WA_LINK))
+    await ctx.send(embed=embed, view=view)
 
-client = MyClient()
+@bot.command()
+async def panel(ctx): await store(ctx)
 
-@client.event
-async def on_ready():
-    print(f"Bot {client.user} ONLINE 24 JAM!")
-    await client.change_presence(activity=discord.Game(name="AMARSTORE | /shop"))
-
-@client.tree.command(name="shop", description="Lihat katalog AMARSTORE")
-async def shop(interaction: discord.Interaction):
-    embed = discord.Embed(title="🛒 AMARSTORE - ONLINE 24 JAM", color=0x00ff00, description="Toko Growtopia Terpercaya!\nKetik /buy buat beli")
-    for item, data in STOCK.items():
-        embed.add_field(name=f"📦 {item}", value=f"Harga: Rp {data['harga']:,}\nStok: {data['stok']}", inline=False)
-    embed.set_footer(text="AMARSTORE | Fast Respon")
-    await interaction.response.send_message(embed=embed)
-
-@client.tree.command(name="buy", description="Beli item AMARSTORE")
-@app_commands.describe(item="Pilih item", jumlah="Jumlah beli")
-async def buy(interaction: discord.Interaction, item: str, jumlah: int):
-    item = item.upper()
-    guild = interaction.guild
-    buyer = interaction.user
-
-    if item not in STOCK:
-        await interaction.response.send_message("❌ Item ga ada! Ketik /shop dulu.", ephemeral=True)
-        return
-    if jumlah <= 0:
-        await interaction.response.send_message("❌ Jumlah harus lebih dari 0!", ephemeral=True)
-        return
-    if STOCK[item]["stok"] < jumlah:
-        await interaction.response.send_message(f"❌ Stok {item} kurang! Sisa: {STOCK[item]['stok']}", ephemeral=True)
-        return
-
-    total = STOCK[item]["harga"] * jumlah
-
-    # --- OVERWRITES BARU: OWNER + ADMIN BISA LIAT ---
-    overwrites = {
-        guild.default_role: discord.PermissionOverwrite(read_messages=False),
-        buyer: discord.PermissionOverwrite(read_messages=True, send_messages=True),
-        guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True),
-        guild.owner: discord.PermissionOverwrite(read_messages=True, send_messages=True),
-    }
-    # Semua role yang ada izin Administrator juga bisa liat
-    for role in guild.roles:
-        if role.permissions.administrator:
-            overwrites[role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
-
-    channel = await guild.create_text_channel(f"ticket-{buyer.name}", overwrites=overwrites, reason=f"Order {item} x{jumlah} by {buyer}")
-
-    STOCK[item]["stok"] -= jumlah
-
-    embed = discord.Embed(title="🎫 TICKET ORDER BARU", color=0x00ff00)
-    embed.add_field(name="Pembeli", value=buyer.mention, inline=False)
-    embed.add_field(name="Item", value=f"{item} x{jumlah}", inline=False)
-    embed.add_field(name="Total", value=f"Rp {total:,}", inline=False)
-    embed.add_field(name="Pembayaran", value="Silahkan kirim bukti transfer / DANA / QRIS disini.\nAdmin akan segera merespon!", inline=False)
-    await channel.send(f"{buyer.mention} {guild.owner.mention} Order baru masuk!", embed=embed)
-
-    await interaction.response.send_message(f"✅ Ticket dibuat! Silahkan ke {channel.mention}", ephemeral=True)
-
-client.run(TOKEN)
+if __name__ == "__main__":
+    threading.Thread(target=run_web).start()
+    bot.run(TOKEN)
